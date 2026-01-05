@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ResearchSpeed | AI Paper Summarizer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        // Set the worker source for PDF.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    <style>
+        :root {
+            --primary: #0f172a;
+            --accent: #3b82f6;
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --border: #e2e8f0;
+            --text: #334155;
+            --text-light: #64748b;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Header */
+        header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo { font-weight: 700; font-size: 1.25rem; color: var(--primary); display: flex; align-items: center; gap: 8px; }
+        .logo span { background: var(--accent); color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }
+
+        /* Main Layout */
+        main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* Sidebar / Upload */
+        .sidebar {
+            width: 350px;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            padding: 1.5rem;
+            z-index: 10;
+        }
+
+        .upload-box {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--bg);
+        }
+
+        .upload-box:hover { border-color: var(--accent); background: #eff6ff; }
+        .upload-icon { font-size: 2rem; margin-bottom: 0.5rem; display: block; }
+        
+        .stats-panel {
+            margin-top: 2rem;
+            display: none; /* Hidden until file loaded */
+        }
+
+        .stat-card {
+            background: var(--bg);
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+        }
+        
+        .stat-card h4 { font-size: 0.8rem; text-transform: uppercase; color: var(--text-light); letter-spacing: 0.05em; margin-bottom: 0.25rem; }
+        .stat-card .value { font-size: 1.5rem; font-weight: 700; color: var(--primary); }
+
+        /* Content Area */
+        .content {
+            flex: 1;
+            padding: 2rem;
+            overflow-y: auto;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        .empty-state {
+            text-align: center;
+            margin-top: 5rem;
+            color: var(--text-light);
+        }
+
+        .summary-container {
+            display: none; /* Hidden by default */
+        }
+
+        h2 { font-size: 1.8rem; margin-bottom: 1.5rem; color: var(--primary); }
+        
+        .summary-section {
+            background: var(--surface);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+            margin-bottom: 2rem;
+            line-height: 1.8;
+            border: 1px solid var(--border);
+        }
+
+        .summary-section h3 {
+            font-size: 1.1rem;
+            margin-bottom: 1rem;
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .bullet-point {
+            margin-bottom: 1rem;
+            display: flex;
+            gap: 12px;
+        }
+        .bullet-point::before {
+            content: "•";
+            color: var(--accent);
+            font-weight: bold;
+            font-size: 1.5rem;
+            line-height: 1rem;
+        }
+
+        .highlight-keyword {
+            background-color: #fef08a;
+            padding: 0 4px;
+            border-radius: 2px;
+            font-weight: 500;
+        }
+
+        /* Loading Spinner */
+        .loader {
+            display: none;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--accent);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 2rem auto;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Mobile */
+        @media (max-width: 768px) {
+            main { flex-direction: column; }
+            .sidebar { width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">Research<span>Speed</span></div>
+        <button onclick="location.reload()" style="padding: 8px 16px; background: transparent; border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Reset</button>
+    </header>
+
+    <main>
+        <div class="sidebar">
+            <div class="upload-box" id="dropZone">
+                <span class="upload-icon">📄</span>
+                <h3>Upload Research Paper</h3>
+                <p style="font-size: 0.85rem; color: var(--text-light); margin-top: 5px;">PDF files only</p>
+                <input type="file" id="fileInput" accept="application/pdf" style="display: none;">
+            </div>
+
+            <div class="stats-panel" id="statsPanel">
+                <div class="stat-card">
+                    <h4>Reading Time Saved</h4>
+                    <div class="value" id="timeSaved">0 min</div>
+                </div>
+                <div class="stat-card">
+                    <h4>Reduction</h4>
+                    <div class="value" id="reductionRate">0%</div>
+                </div>
+                <div class="stat-card">
+                    <h4>Top Keywords</h4>
+                    <div style="font-size: 0.9rem; color: var(--text);" id="keywordsList">
+                        -
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="content">
+            <div id="loader" class="loader"></div>
+            
+            <div id="emptyState" class="empty-state">
+                <h2>Read 100x Faster</h2>
+                <p>Upload a paper to generate an instant executive summary, key takeaways, and methodology analysis.</p>
+            </div>
+
+            <div id="summaryResult" class="summary-container">
+                <h2>Executive Summary</h2>
+                
+                <div class="summary-section">
+                    <h3>🎯 Core Objective</h3>
+                    <p id="objectiveText">Parsing document...</p>
+                </div>
+
+                <div class="summary-section">
+                    <h3>💡 Key Findings & Takeaways</h3>
+                    <div id="findingsList"></div>
+                </div>
+
+                <div class="summary-section">
+                    <h3>🔬 Methodology Notes</h3>
+                    <p id="methodText">Parsing document...</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- 1. UI Logic ---
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const emptyState = document.getElementById('emptyState');
+        const summaryResult = document.getElementById('summaryResult');
+        const statsPanel = document.getElementById('statsPanel');
+        const loader = document.getElementById('loader');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = 'var(--accent)';
+        });
+        
+        dropZone.addEventListener('dragleave', () => dropZone.style.borderColor = 'var(--border)');
+        
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = 'var(--border)';
+            if(e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if(e.target.files.length) handleFile(e.target.files[0]);
+        });
+
+        async function handleFile(file) {
+            if (file.type !== 'application/pdf') return alert('Please upload a PDF.');
+
+            // UI Updates
+            emptyState.style.display = 'none';
+            summaryResult.style.display = 'none';
+            loader.style.display = 'block';
+            dropZone.innerHTML = `✅ <strong>${file.name}</strong>`;
+
+            try {
+                // 1. Extract Text
+                const fullText = await extractTextFromPDF(file);
+                
+                // 2. Process Summary (The Logic)
+                const summary = generateSummary(fullText);
+                
+                // 3. Render Results
+                renderSummary(summary);
+            } catch (error) {
+                alert('Error reading PDF: ' + error.message);
+                loader.style.display = 'none';
+                emptyState.style.display = 'block';
+            }
+        }
+
+        // --- 2. PDF Extraction (using PDF.js) ---
+        async function extractTextFromPDF(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+            let fullText = "";
+
+            // Limit to first 15 pages for performance in browser
+            const maxPages = Math.min(pdf.numPages, 15);
+            
+            for (let i = 1; i <= maxPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                const pageText = textContent.items.map(item => item.str).join(' ');
+                fullText += pageText + " ";
+            }
+            return fullText;
+        }
+
+        // --- 3. "The Brain" (Heuristic Summarizer) ---
+        function generateSummary(text) {
+            // A. Clean and Split
+            const sentences = text.match(/[^.!?]+[.!?]+/g) || [];
+            const cleanSentences = sentences.map(s => s.trim()).filter(s => s.length > 40); // Filter short junk
+
+            // B. Keyword Frequency Analysis
+            const words = text.toLowerCase().match(/\b[a-z]{4,}\b/g) || [];
+            const stopWords = ['this', 'that', 'with', 'from', 'have', 'were', 'which', 'their', 'these', 'also', 'between', 'using', 'study', 'results', 'paper', 'analysis', 'based', 'data'];
+            const wordMap = {};
+            
+            words.forEach(w => {
+                if (!stopWords.includes(w)) wordMap[w] = (wordMap[w] || 0) + 1;
+            });
+
+            // Sort keywords
+            const sortedKeywords = Object.entries(wordMap).sort((a,b) => b[1] - a[1]).slice(0, 5).map(e => e[0]);
+
+            // C. Score Sentences
+            const scoredSentences = cleanSentences.map((s, index) => {
+                let score = 0;
+                const lower = s.toLowerCase();
+                
+                // Score based on keywords
+                sortedKeywords.forEach(k => {
+                    if (lower.includes(k)) score += 3;
+                });
+
+                // Score based on position (Intro/Conclusion usually most important)
+                if (index < sentences.length * 0.1) score += 2; // First 10%
+                if (index > sentences.length * 0.9) score += 2; // Last 10%
+                
+                // Bonus for "signalling" words
+                if (lower.includes('conclude') || lower.includes('shown') || lower.includes('result') || lower.includes('significant')) score += 4;
+
+                return { text: s, score: score };
+            });
+
+            // D. Extract Top Sentences
+            scoredSentences.sort((a, b) => b.score - a.score);
+            const topSentences = scoredSentences.slice(0, 8).map(s => s.text);
+            
+            // Heuristic to find objective (usually early high scorer)
+            const objective = scoredSentences.find(s => s.text.toLowerCase().includes('aim') || s.text.toLowerCase().includes('purpose') || s.text.toLowerCase().includes('propose'))?.text || topSentences[0];
+
+            return {
+                keywords: sortedKeywords,
+                objective: objective,
+                topPoints: topSentences,
+                originalWordCount: words.length,
+                summaryWordCount: topSentences.join(' ').split(' ').length
+            };
+        }
+
+        // --- 4. Render Logic ---
+        function renderSummary(data) {
+            loader.style.display = 'none';
+            summaryResult.style.display = 'block';
+            statsPanel.style.display = 'block';
+
+            // Stats
+            const originalTime = Math.ceil(data.originalWordCount / 200); // 200 wpm
+            const newTime = Math.ceil(data.summaryWordCount / 200);
+            document.getElementById('timeSaved').innerText = `${originalTime - newTime} mins`;
+            document.getElementById('reductionRate').innerText = `${Math.round((1 - (data.summaryWordCount/data.originalWordCount))*100)}%`;
+            document.getElementById('keywordsList').innerText = data.keywords.join(", ");
+
+            // Text content
+            document.getElementById('objectiveText').innerText = data.objective;
+            
+            const listHtml = data.topPoints.slice(0, 5).map(s => `<div class="bullet-point">${s}</div>`).join('');
+            document.getElementById('findingsList').innerHTML = listHtml;
+            
+            // Method note (using last high scoring sentence as proxy for conclusion/method)
+            document.getElementById('methodText').innerText = data.topPoints[data.topPoints.length - 1];
+        }
+
+    </script>
+</body>
+</html>
